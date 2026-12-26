@@ -272,8 +272,8 @@ server <- function(input, output, session) {
   output$nest_acceptance <- renderText({
     s <- nest()
     if (!s$iteration) return("Run iterations to track acceptance and movement.")
-    sprintf("Over %d iterations: mean acceptance probability %.1f%%, moves accepted %.1f%% (%d of %d), mean distance moved %.4f per iteration including rejections.",
-            s$iteration, 100 * s$alpha_sum / s$iteration, 100 * s$accepted_count / s$iteration,
+    sprintf("Over %d iterations: mean acceptance probability %.3f, moves accepted %.1f%% (%d of %d), mean distance moved %.4f per iteration including rejections.",
+            s$iteration, s$alpha_sum / s$iteration, 100 * s$accepted_count / s$iteration,
             s$accepted_count, s$iteration, s$distance_sum / s$iteration)
   })
   advance_nest <- function(n) {
