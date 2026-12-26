@@ -49,10 +49,11 @@ ui <- fluidPage(
     .panel-card { background:white; padding:15px; border-radius:12px; margin:12px 0; }
     .btn { margin:3px 3px 3px 0; }
   "))),
-  div(class = "intro", h1("Watch MCMC sample a regression posterior"),
-      p("Estimate lizard body length along an elevation gradient using Gibbs sampling or Metropolis–Hastings.")),
+  div(class = "intro", h1("Exploring MCMC for Bayesian inference"),
+      p("Compare Gibbs sampling and Metropolis–Hastings using lizard body length and nest occupancy.")),
   sidebarLayout(
     sidebarPanel(
+      conditionalPanel("input.lesson === 'regression'",
       selectInput("sampler", "Sampler", c("Metropolis–Hastings", "Gibbs")),
       selectInput("prior", "Prior for intercept, slope and error SD",
                   c("Weakly informative", "Diffuse (proper)", "Informative")),
@@ -65,11 +66,31 @@ ui <- fluidPage(
       sliderInput("path_length", "Recent chain states to connect", 1, 30, 12),
       checkboxInput("burn", "Omit the first 100 iterations from marginals", FALSE),
       tags$hr(), textOutput("status"), textOutput("prior_text"),
-      p("Changing sampler or prior starts a fresh chain. Each Gibbs iteration updates all three parameters from their full conditional distributions.")
+      p("Changing sampler or prior starts a fresh chain. Each Gibbs iteration updates all three parameters from their full conditional distributions.")),
+      conditionalPanel("input.lesson === 'data'",
+        h3("Lizard survey"),
+        p("The regression tab uses these simulated observations to estimate the intercept, slope and error SD.")),
+      conditionalPanel("input.lesson === 'nests'",
+        h3("Nest survey and sampler"),
+        numericInput("nest_n", "Number of nests", 20, min = 1, max = 500, step = 1),
+        sliderInput("nest_truth", "True occupancy probability", 0, 1, 0.4, 0.01),
+        actionButton("nest_draw", "Draw a new sample"),
+        tags$hr(),
+        radioButtons("nest_sampler", "Nest sampler", c("Metropolis–Hastings", "Gibbs")),
+        conditionalPanel("input.nest_sampler !== 'Gibbs'",
+          sliderInput("nest_proposal_sd", "Proposal step SD", 0.01, 0.50, 0.15, 0.01),
+          textOutput("nest_proposal_rule"),
+          p("Changing the step SD restarts the nest chain on the same sample."),
+          textOutput("nest_acceptance")
+        ),
+        actionButton("nest_step", "Next nest iteration"),
+        actionButton("nest_batch", "Run 250 nest iterations"),
+        actionButton("nest_reset", "Reset nest example")
+      )
     ),
     mainPanel(
-      tabsetPanel(
-        tabPanel("Sampler and marginals",
+      tabsetPanel(id = "lesson", selected = "regression",
+        tabPanel("Sampler and marginals", value = "regression",
           div(class = "panel-card", h3("Joint views"),
             p("Red circles mark proposals, green dots mark accepted proposals, and the blue line connects recent chain states. The blue ring marks the current state. Rejection repeats the previous state. Plot limits stay fixed, so extreme proposals can fall outside the view."),
             plotOutput("joint", height = "315px")),
@@ -78,7 +99,7 @@ ui <- fluidPage(
             p("Solid blue marks the maximum-likelihood estimate from the observed data. Dashed green marks the posterior mean estimated from the retained draws. Dotted grey marks the simulation truth."),
             p("The posterior is fixed by the data and prior. Its histogram changes as draws accumulate. Repeated states after rejection count toward the histogram. Curves show the prior over the displayed range."),
             plotOutput("marginal", height = "325px"))),
-        tabPanel("Data and model",
+        tabPanel("Data and model", value = "data",
           div(class = "panel-card", h3("Simulated lizard survey"),
             p("Elevation is measured in 100 m units above sea level. The intercept is expected length at 0 m and the slope is the expected change per 100 m."),
             p("The observations are modelled as normal with mean intercept + slope × elevation in 100 m units and constant error SD."),
@@ -86,25 +107,9 @@ ui <- fluidPage(
             plotOutput("data", height = "350px"),
             p("Metropolis–Hastings proposes a joint normal random walk on intercept, slope and log(error SD). Gibbs uses a normal conditional for each regression coefficient and an inverse-gamma conditional for the error variance. The diffuse option uses broad, proper priors.")
           )),
-        tabPanel("How the samplers differ",
+        tabPanel("How the samplers differ", value = "nests",
           div(class = "panel-card", h3("One parameter: probability a nest is occupied"),
-            fluidRow(
-              column(4, numericInput("nest_n", "Number of nests", 20, min = 1, max = 500, step = 1)),
-              column(4, sliderInput("nest_truth", "True occupancy probability", 0, 1, 0.4, 0.01)),
-              column(4, actionButton("nest_draw", "Draw a new sample"))
-            ),
             textOutput("nest_data_summary"),
-            radioButtons("nest_sampler", "Nest sampler",
-                         c("Metropolis–Hastings", "Gibbs"), inline = TRUE),
-            conditionalPanel("input.nest_sampler !== 'Gibbs'",
-              sliderInput("nest_proposal_sd", "Proposal step SD", 0.01, 0.50, 0.15, 0.01),
-              textOutput("nest_proposal_rule"),
-              p("Changing the step SD restarts the nest chain on the same sample. Compare acceptance and movement across settings."),
-              textOutput("nest_acceptance")
-            ),
-            actionButton("nest_step", "Next nest iteration"),
-            actionButton("nest_batch", "Run 250 nest iterations"),
-            actionButton("nest_reset", "Reset nest example"),
             plotOutput("nest_plot", height = "430px"),
             uiOutput("nest_status"),
             tags$details(open = "open",
