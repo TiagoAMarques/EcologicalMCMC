@@ -96,6 +96,12 @@ ui <- fluidPage(
             textOutput("nest_data_summary"),
             radioButtons("nest_sampler", "Nest sampler",
                          c("Metropolis–Hastings", "Gibbs"), inline = TRUE),
+            conditionalPanel("input.nest_sampler !== 'Gibbs'",
+              sliderInput("nest_proposal_sd", "Proposal step SD", 0.01, 0.50, 0.15, 0.01),
+              textOutput("nest_proposal_rule"),
+              p("Changing the step SD restarts the nest chain on the same sample. Compare acceptance and movement across settings."),
+              textOutput("nest_acceptance")
+            ),
             actionButton("nest_step", "Next nest iteration"),
             actionButton("nest_batch", "Run 250 nest iterations"),
             actionButton("nest_reset", "Reset nest example"),
@@ -232,7 +238,8 @@ server <- function(input, output, session) {
     d <- nest_sample()
     c(2 + d$occupied, 2 + d$n - d$occupied)
   })
-  fresh_nest <- function() list(iteration = 0L, current = 0.55, draws = numeric())
+  fresh_nest <- function() list(iteration = 0L, current = 0.55, draws = numeric(),
+                                accepted_count = 0L, alpha_sum = 0, distance_sum = 0)
   nest <- reactiveVal(fresh_nest())
   observeEvent(input$nest_draw, {
     req(is.finite(input$nest_n), input$nest_n >= 1, input$nest_n <= 500,
@@ -256,6 +263,20 @@ server <- function(input, output, session) {
   observeEvent(list(input$nest_sampler, input$nest_reset), {
     nest(fresh_nest())
   }, ignoreInit = TRUE)
+  observeEvent(input$nest_proposal_sd, {
+    if (input$nest_sampler != "Gibbs") nest(fresh_nest())
+  }, ignoreInit = TRUE)
+  output$nest_proposal_rule <- renderText({
+    sprintf("Proposal = current value + Normal step (mean 0, SD %.2f). About 68%% of steps lie within ±%.2f before any rejection.",
+            input$nest_proposal_sd, input$nest_proposal_sd)
+  })
+  output$nest_acceptance <- renderText({
+    s <- nest()
+    if (!s$iteration) return("Run iterations to track acceptance and movement.")
+    sprintf("Over %d iterations: mean acceptance probability %.1f%%, moves accepted %.1f%% (%d of %d), mean distance moved %.4f per iteration including rejections.",
+            s$iteration, 100 * s$alpha_sum / s$iteration, 100 * s$accepted_count / s$iteration,
+            s$accepted_count, s$iteration, s$distance_sum / s$iteration)
+  })
   advance_nest <- function(n) {
     previous <- nest()
     gibbs_mode <- input$nest_sampler == "Gibbs"
@@ -267,9 +288,12 @@ server <- function(input, output, session) {
     }
     current <- previous$current
     draws <- numeric(n)
+    accepted_count <- previous$accepted_count
+    alpha_sum <- previous$alpha_sum
+    distance_sum <- previous$distance_sum
     for (i in seq_len(n)) {
       start <- current
-      proposal <- if (gibbs_mode) rbeta(1, shape[1], shape[2]) else rnorm(1, start, 0.15)
+      proposal <- if (gibbs_mode) rbeta(1, shape[1], shape[2]) else rnorm(1, start, input$nest_proposal_sd)
       log_current <- log_kernel(start)
       log_proposal <- log_kernel(proposal)
       ratio <- if (gibbs_mode) NA_real_ else exp(log_proposal - log_current)
@@ -277,12 +301,16 @@ server <- function(input, output, session) {
       u <- if (gibbs_mode) NA_real_ else runif(1)
       accepted <- gibbs_mode || u < alpha
       if (accepted) current <- proposal
+      accepted_count <- accepted_count + as.integer(accepted)
+      alpha_sum <- alpha_sum + alpha
+      distance_sum <- distance_sum + abs(current - start)
       draws[i] <- current
     }
     nest(list(iteration = previous$iteration + n, previous = start,
               current = current, proposal = proposal, current_kernel = exp(log_current),
               proposal_kernel = exp(log_proposal), ratio = ratio,
-              alpha = alpha, u = u, accepted = accepted, draws = c(previous$draws, draws)))
+              alpha = alpha, u = u, accepted = accepted, draws = c(previous$draws, draws),
+              accepted_count = accepted_count, alpha_sum = alpha_sum, distance_sum = distance_sum))
   }
   observeEvent(input$nest_step, advance_nest(1L))
   observeEvent(input$nest_batch, advance_nest(250L))
