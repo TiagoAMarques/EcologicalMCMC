@@ -90,14 +90,15 @@ ui <- fluidPage(
           div(class = "panel-card", h3("One parameter: probability a nest is occupied"),
             p("The true occupancy probability in this example is 0.40. The example uses a sample outcome of seven occupied nests out of 20. The likelihood peaks at 0.35. A Beta(2, 2) prior gives a Beta(9, 15) posterior with mean 0.375."),
             p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
-            p("Metropolis–Hastings proposes a nearby probability. A higher-density proposal is always accepted. A lower-density proposal is accepted with probability equal to its posterior density divided by the current state's density. Proposals outside (0, 1) are rejected."),
+            p("Metropolis–Hastings proposes a nearby occupancy probability and compares the heights of the posterior curve at the proposed and current values. With this symmetric proposal, the acceptance probability is α = min(1, r), where r is the proposed value’s posterior density divided by the current value’s posterior density."),
+            p("If the proposal has higher posterior density than the current value, r > 1 and α = 1. If its density is half the current density, r = 0.5 and α = 0.5. Proposals outside (0, 1) have posterior density zero."),
             p("On the posterior plot, the black cross shows the uniform draw multiplied by the posterior density at the previous state. If the cross falls below the curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected."),
             radioButtons("nest_sampler", "Nest sampler",
                          c("Metropolis–Hastings", "Gibbs"), inline = TRUE),
             actionButton("nest_step", "Next nest iteration"),
             actionButton("nest_reset", "Reset nest example"),
             plotOutput("nest_plot", height = "430px"),
-            textOutput("nest_status")
+            uiOutput("nest_status")
           ))
       )
     )
@@ -212,22 +213,38 @@ server <- function(input, output, session) {
     previous <- nest()
     gibbs_mode <- input$nest_sampler == "Gibbs"
     proposal <- if (gibbs_mode) rbeta(1, 9, 15) else rnorm(1, previous$current, 0.15)
-    alpha <- if (gibbs_mode) 1 else min(1, exp(dbeta(proposal, 9, 15, log = TRUE) -
-                                                dbeta(previous$current, 9, 15, log = TRUE)))
+    current_density <- dbeta(previous$current, 9, 15)
+    proposal_density <- dbeta(proposal, 9, 15)
+    ratio <- if (gibbs_mode) NA_real_ else proposal_density / current_density
+    alpha <- if (gibbs_mode) 1 else min(1, ratio)
     u <- if (gibbs_mode) NA_real_ else runif(1)
     accepted <- gibbs_mode || u < alpha
     nest(list(iteration = previous$iteration + 1L, previous = previous$current,
               current = if (accepted) proposal else previous$current,
-              proposal = proposal, alpha = alpha, u = u, accepted = accepted))
+              proposal = proposal, current_density = current_density,
+              proposal_density = proposal_density, ratio = ratio,
+              alpha = alpha, u = u, accepted = accepted))
   })
-  output$nest_status <- renderText({
+  output$nest_status <- renderUI({
     s <- nest()
-    if (!s$iteration) return("Click Next nest iteration to begin at occupancy probability 0.55.")
-    if (is.na(s$u)) return(sprintf("Iteration %d. Gibbs drew %.3f directly from the posterior.",
-                                   s$iteration, s$current))
-    sprintf("Iteration %d. Previous %.3f. Proposal %.3f. Acceptance probability α = %.3f. Uniform draw u = %.3f. %s. Current state %.3f.",
-            s$iteration, s$previous, s$proposal, s$alpha, s$u,
-            if (s$accepted) "Accepted because u < α" else "Rejected because u ≥ α", s$current)
+    if (!s$iteration) return(p("Click Next nest iteration to begin at occupancy probability 0.55."))
+    if (is.na(s$u)) return(p(sprintf("Iteration %d. Gibbs drew %.3f directly from the posterior.",
+                                     s$iteration, s$current)))
+    tagList(
+      h4(sprintf("Iteration %d", s$iteration)),
+      p(sprintf("Current before the proposal: %.4f. Proposed probability: %.4f.",
+                s$previous, s$proposal)),
+      tags$ol(
+        tags$li(sprintf("Density ratio r = posterior density at proposal / posterior density at current value = %.6g / %.6g = %.6g.",
+                        s$proposal_density, s$current_density, s$ratio)),
+        tags$li(sprintf("Acceptance probability α = min(1, r) = min(1, %.6g) = %.6g.",
+                        s$ratio, s$alpha)),
+        tags$li(sprintf("Uniform(0, 1) draw u = %.6g. Compare u with α = %.6g. %s. The chain is now at %.4f.",
+                        s$u, s$alpha,
+                        if (s$accepted) "Accepted because u < α" else "Rejected because u ≥ α",
+                        s$current))
+      )
+    )
   })
   output$nest_plot <- renderPlot({
     s <- nest()
