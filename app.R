@@ -1,10 +1,12 @@
 library(shiny)
 
 set.seed(2026)
+truth <- c(65, 6, 4)
 x <- seq(0, 2, length.out = 32)
-y <- 65 + 6 * x + rnorm(length(x), sd = 4)
+y <- truth[1] + truth[2] * x + rnorm(length(x), sd = truth[3])
 X <- cbind(1, x)
 ols <- lm(y ~ x)
+mle <- c(unname(coef(ols)), sqrt(mean(residuals(ols)^2)))
 initial <- c(60, 0, log(8))
 parameter <- c("Intercept (mm)", "Slope (mm per 100 m)", "Error SD (mm)")
 joint_limits <- list(c(45, 85), c(-12, 24), c(0, 22))
@@ -72,18 +74,21 @@ ui <- fluidPage(
             p("Red circles mark proposals, green dots mark accepted proposals, and the blue line connects recent chain states. The blue ring marks the current state. Rejection repeats the previous state. Plot limits stay fixed, so extreme proposals can fall outside the view."),
             plotOutput("joint", height = "315px")),
           div(class = "panel-card", h3("Prior and accumulating posterior draws"),
+            p("Simulation truth: intercept 65 mm at sea level, slope +6 mm per 100 m, and error SD 4 mm."),
+            p("Solid blue marks the maximum-likelihood estimate from the observed data. Dashed green marks the posterior mean estimated from the retained draws. Dotted grey marks the simulation truth."),
             p("The posterior is fixed by the data and prior. Its histogram changes as draws accumulate. Repeated states after rejection count toward the histogram. Curves show the prior over the displayed range."),
             plotOutput("marginal", height = "325px"))),
         tabPanel("Data and model",
           div(class = "panel-card", h3("Simulated lizard survey"),
             p("Elevation is measured in 100 m units above sea level. The intercept is expected length at 0 m and the slope is the expected change per 100 m."),
             p("The observations are modelled as normal with mean intercept + slope × elevation in 100 m units and constant error SD."),
+            p("The simulator used an intercept of 65 mm, a slope of +6 mm per 100 m, and an error SD of 4 mm."),
             plotOutput("data", height = "350px"),
             p("Metropolis–Hastings proposes a joint normal random walk on intercept, slope and log(error SD). Gibbs uses a normal conditional for each regression coefficient and an inverse-gamma conditional for the error variance. The diffuse option uses broad, proper priors.")
           )),
         tabPanel("How the samplers differ",
           div(class = "panel-card", h3("One parameter: probability a nest is occupied"),
-            p("Seven of 20 surveyed nests are occupied. The likelihood peaks at 7/20. A Beta(2, 2) prior gives a Beta(9, 15) posterior."),
+            p("The true occupancy probability in this example is 0.40. The example uses a sample outcome of seven occupied nests out of 20. The likelihood peaks at 0.35. A Beta(2, 2) prior gives a Beta(9, 15) posterior with mean 0.375."),
             p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
             p("Metropolis–Hastings proposes a nearby probability. A higher-density proposal is always accepted. A lower-density proposal is accepted with probability equal to its posterior density divided by the current state's density. Proposals outside (0, 1) are rejected."),
             p("On the posterior plot, the black cross shows the uniform draw multiplied by the posterior density at the previous state. If the cross falls below the curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected."),
@@ -187,6 +192,9 @@ server <- function(input, output, session) {
            xlab = parameter[j], ylab = "Density", main = paste(nrow(d), "draws"))
       rect(head(breaks, -1), 0, tail(breaks, -1), heights, col = "#a9d8bd", border = "white")
       lines(grid, density, col = "#4d3580", lwd = 2)
+      abline(v = truth[j], col = "grey35", lty = 3, lwd = 2)
+      abline(v = mle[j], col = "#164fa0", lwd = 2)
+      if (length(values)) abline(v = mean(values), col = "#168050", lty = 2, lwd = 2)
       legend("topright", c("Prior", "Posterior draws"), col = c("#4d3580", "#a9d8bd"),
              lty = c(1, 1), lwd = c(2, 5), bty = "n", cex = 0.8)
     }
@@ -227,11 +235,14 @@ server <- function(input, output, session) {
     par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
     plot(grid, dbinom(7, 20, grid), type = "l", lwd = 2,
          xlab = "Occupancy probability", ylab = "Likelihood", main = "Likelihood of 7 occupied nests")
-    abline(v = 7 / 20, lty = 2)
+    abline(v = 7 / 20, col = "#164fa0", lwd = 2)
     mtext("Maximum at 0.35", line = 0.4)
     plot(grid, dbeta(grid, 9, 15), type = "l", lwd = 2, col = "#164fa0",
          xlab = "Occupancy probability", ylab = "Density", main = "Prior and posterior")
     lines(grid, dbeta(grid, 2, 2), col = "#4d3580", lty = 2, lwd = 2)
+    abline(v = 0.4, col = "grey35", lty = 3)
+    abline(v = 7 / 20, col = "#164fa0")
+    abline(v = 9 / 24, col = "#168050", lty = 2)
     legend("topright", c("Posterior", "Prior"), col = c("#164fa0", "#4d3580"),
            lty = c(1, 2), bty = "n")
     if (s$iteration && !is.na(s$u)) {
