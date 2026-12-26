@@ -53,6 +53,9 @@ ui <- fluidPage(
       p("Compare Gibbs sampling and Metropolis–Hastings using lizard body length and nest occupancy.")),
   sidebarLayout(
     sidebarPanel(
+      conditionalPanel("input.lesson === 'intro'",
+        h3("Explore the examples"),
+        p("Start with nest occupancy to compare sampler draws with an exact posterior. Then try the lizard regression to explore three parameters together.")),
       conditionalPanel("input.lesson === 'regression'",
       selectInput("sampler", "Sampler", c("Metropolis–Hastings", "Gibbs")),
       selectInput("prior", "Prior for intercept, slope and error SD",
@@ -86,7 +89,35 @@ ui <- fluidPage(
       )
     ),
     mainPanel(
-      tabsetPanel(id = "lesson", selected = "nests",
+      tabsetPanel(id = "lesson", selected = "intro",
+        tabPanel("Bayesian inference", value = "intro",
+          div(class = "panel-card",
+            h2("From likelihood to posterior"),
+            p("In the frequentist analyses used in this course, unknown parameters were treated as fixed, and uncertainty was described through repeated sampling. Bayesian inference uses a probability distribution to express uncertainty about the parameters, conditional on the observed data and the model."),
+            p(HTML("<strong>Bayes’ rule:</strong> p(θ | y) = p(y | θ) p(θ) / p(y)")),
+            tags$ul(
+              tags$li(strong("Prior p(θ). "), "Uncertainty about the parameters θ before using these data."),
+              tags$li(strong("Likelihood p(y | θ). "), "How the probability or density of the observed data y varies with θ. This is the same likelihood used in maximum-likelihood estimation."),
+              tags$li(strong("Posterior p(θ | y). "), "Updated uncertainty about θ after combining the prior and likelihood.")
+            ),
+            p("The denominator p(y) is the integral of the likelihood times the prior over all parameter values. It makes the posterior integrate to one. In the nest example we can calculate the posterior exactly. In more complex models, MCMC draws can approximate posterior summaries without evaluating this integral."),
+            h3("Why use Bayesian inference?"),
+            tags$ul(
+              tags$li("Incorporate relevant information from earlier studies or ecological knowledge through the prior, and check how conclusions change under other plausible priors."),
+              tags$li("Answer questions directly, such as the posterior probability that a size difference exceeds an ecologically meaningful value."),
+              tags$li("Carry parameter uncertainty into predictions by averaging predictions over posterior draws.")
+            ),
+            p("These conclusions depend on the data, likelihood and prior. Checking those assumptions and the behaviour of the sampler is part of the analysis."),
+            h3("Further reading"),
+            tags$ul(
+              tags$li(tags$a("Ellison (2004). Bayesian inference in ecology. Ecology Letters, 7, 509–520.",
+                             href = "https://doi.org/10.1111/j.1461-0248.2004.00603.x",
+                             target = "_blank", rel = "noopener noreferrer")),
+              tags$li(tags$a("Banner, Irvine and Rodhouse (2020). The use of Bayesian priors in Ecology: The good, the bad and the not great. Methods in Ecology and Evolution, 11, 882–889.",
+                             href = "https://doi.org/10.1111/2041-210X.13407",
+                             target = "_blank", rel = "noopener noreferrer"))
+            )
+          )),
         tabPanel("Occupancy: 1 parameter", value = "nests",
           div(class = "panel-card", h3("One parameter: probability a nest is occupied"),
             textOutput("nest_data_summary"),
