@@ -1,12 +1,13 @@
 library(shiny)
 
 set.seed(2026)
-x <- seq(-1, 1, length.out = 32)
+x <- seq(0, 2, length.out = 32)
 y <- 65 + 6 * x + rnorm(length(x), sd = 4)
 X <- cbind(1, x)
 ols <- lm(y ~ x)
 initial <- c(60, 0, log(8))
 parameter <- c("Intercept (mm)", "Slope (mm per 100 m)", "Error SD (mm)")
+joint_limits <- list(c(45, 85), c(-12, 24), c(0, 22))
 
 prior_spec <- function(level) {
   switch(level, "Weakly informative" = c(30, 20, 2, 25),
@@ -59,6 +60,7 @@ ui <- fluidPage(
       numericInput("batch", "Iterations per batch", 250, min = 1, max = 5000, step = 1),
       actionButton("run", "Run batch", class = "btn-primary"),
       actionButton("reset", "Reset chain"),
+      sliderInput("path_length", "Recent chain states to connect", 1, 30, 12),
       checkboxInput("burn", "Omit the first 100 iterations from marginals", FALSE),
       tags$hr(), textOutput("status"), textOutput("prior_text"),
       p("Changing sampler or prior starts a fresh chain. Each Gibbs iteration updates all three parameters from their full conditional distributions.")
@@ -67,17 +69,30 @@ ui <- fluidPage(
       tabsetPanel(
         tabPanel("Sampler and marginals",
           div(class = "panel-card", h3("Joint views"),
-            p("Red circles mark past proposals. Green dots mark accepted proposals. The blue ring marks the current chain state. A rejected proposal leaves the chain at its previous state."),
+            p("Red circles mark proposals, green dots mark accepted proposals, and the blue line connects recent chain states. The blue ring marks the current state. Rejection repeats the previous state. Plot limits stay fixed, so extreme proposals can fall outside the view."),
             plotOutput("joint", height = "315px")),
           div(class = "panel-card", h3("Prior and accumulating posterior draws"),
             p("The posterior is fixed by the data and prior. Its histogram changes as draws accumulate. Repeated states after rejection count toward the histogram. Curves show the prior over the displayed range."),
             plotOutput("marginal", height = "325px"))),
         tabPanel("Data and model",
           div(class = "panel-card", h3("Simulated lizard survey"),
-            p("The covariate measures elevation in 100 m units relative to 500 m. The intercept is expected length at 500 m and the slope is the expected change per 100 m."),
-            p("The observations are modelled as normal with mean intercept + slope × centred elevation and constant error SD."),
+            p("Elevation is measured in 100 m units above sea level. The intercept is expected length at 0 m and the slope is the expected change per 100 m."),
+            p("The observations are modelled as normal with mean intercept + slope × elevation in 100 m units and constant error SD."),
             plotOutput("data", height = "350px"),
             p("Metropolis–Hastings proposes a joint normal random walk on intercept, slope and log(error SD). Gibbs uses a normal conditional for each regression coefficient and an inverse-gamma conditional for the error variance. The diffuse option uses broad, proper priors.")
+          )),
+        tabPanel("How the samplers differ",
+          div(class = "panel-card", h3("One parameter: probability a nest is occupied"),
+            p("Seven of 20 surveyed nests are occupied. The likelihood peaks at 7/20. A Beta(2, 2) prior gives a Beta(9, 15) posterior."),
+            p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
+            p("Metropolis–Hastings proposes a nearby probability. A higher-density proposal is always accepted. A lower-density proposal is accepted with probability equal to its posterior density divided by the current state's density. Proposals outside (0, 1) are rejected."),
+            p("On the posterior plot, the black cross shows the uniform draw multiplied by the posterior density at the previous state. If the cross falls below the curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected."),
+            radioButtons("nest_sampler", "Nest sampler",
+                         c("Metropolis–Hastings", "Gibbs"), inline = TRUE),
+            actionButton("nest_step", "Next nest iteration"),
+            actionButton("nest_reset", "Reset nest example"),
+            plotOutput("nest_plot", height = "430px"),
+            textOutput("nest_status")
           ))
       )
     )
@@ -145,10 +160,11 @@ server <- function(input, output, session) {
       px <- s$proposals[[i]]
       py <- s$proposals[[j]]
       plot(current[i], current[j], type = "n", xlab = parameter[i], ylab = parameter[j],
-           xlim = range(current[i] + c(-0.2, 0.2), px),
-           ylim = range(current[j] + c(-0.2, 0.2), py))
+           xlim = joint_limits[[i]], ylim = joint_limits[[j]])
       points(px, py, col = adjustcolor("#b62636", 0.55), pch = 1)
       points(px[s$accepted], py[s$accepted], col = adjustcolor("#168050", 0.7), pch = 16, cex = 0.7)
+      recent <- tail(s$draws, input$path_length)
+      lines(recent[[i]], recent[[j]], col = "#164fa0", lwd = 2)
       points(current[i], current[j], col = "#164fa0", pch = 1, cex = 1.8, lwd = 2)
     }
   })
@@ -160,23 +176,78 @@ server <- function(input, output, session) {
     par(mfrow = c(1, 3), mar = c(4, 4, 2, 0.8))
     for (j in 1:3) {
       values <- d[[j]]
-      limits <- range(values, list(c(55, 75), c(-6, 14), c(0.5, 12))[[j]])
-      grid <- seq(limits[1], limits[2], length.out = 300)
+      limits <- joint_limits[[j]]
+      grid <- seq(max(limits[1], if (j == 3) 0.01 else -Inf), limits[2], length.out = 300)
       density <- if (j < 3) dnorm(grid, c(65, 4)[j], p[j]) else
         dgamma(1 / grid^2, p[3], rate = p[4]) * 2 / grid^3
-      bins <- if (length(values)) hist(values, breaks = seq(limits[1], limits[2], length.out = 26),
-                                        plot = FALSE, include.lowest = TRUE) else NULL
-      plot(grid, density, type = "n", ylim = c(0, max(density, bins$density)),
+      breaks <- seq(limits[1], limits[2], length.out = 26)
+      bin_id <- cut(values, breaks, include.lowest = TRUE, labels = FALSE)
+      heights <- if (length(values)) tabulate(bin_id, nbins = 25) / (length(values) * diff(breaks)) else rep(0, 25)
+      plot(grid, density, type = "n", xlim = limits, ylim = c(0, max(density, heights)),
            xlab = parameter[j], ylab = "Density", main = paste(nrow(d), "draws"))
-      if (!is.null(bins)) plot(bins, freq = FALSE, add = TRUE, col = "#a9d8bd", border = "white")
+      rect(head(breaks, -1), 0, tail(breaks, -1), heights, col = "#a9d8bd", border = "white")
       lines(grid, density, col = "#4d3580", lwd = 2)
       legend("topright", c("Prior", "Posterior draws"), col = c("#4d3580", "#a9d8bd"),
              lty = c(1, 1), lwd = c(2, 5), bty = "n", cex = 0.8)
     }
   })
   output$data <- renderPlot({
-    plot(500 + 100 * x, y, pch = 19, col = "#168050", xlab = "Elevation (m)", ylab = "Lizard length (mm)")
-    lines(500 + 100 * x, fitted(ols), lwd = 2)
+    plot(100 * x, y, pch = 19, col = "#168050", xlab = "Elevation (m)", ylab = "Lizard length (mm)")
+    lines(100 * x, fitted(ols), lwd = 2)
+  })
+
+  nest <- reactiveVal(list(iteration = 0L, current = 0.55))
+  observeEvent(list(input$nest_sampler, input$nest_reset), {
+    nest(list(iteration = 0L, current = 0.55))
+  }, ignoreInit = TRUE)
+  observeEvent(input$nest_step, {
+    previous <- nest()
+    gibbs_mode <- input$nest_sampler == "Gibbs"
+    proposal <- if (gibbs_mode) rbeta(1, 9, 15) else rnorm(1, previous$current, 0.15)
+    alpha <- if (gibbs_mode) 1 else min(1, exp(dbeta(proposal, 9, 15, log = TRUE) -
+                                                dbeta(previous$current, 9, 15, log = TRUE)))
+    u <- if (gibbs_mode) NA_real_ else runif(1)
+    accepted <- gibbs_mode || u < alpha
+    nest(list(iteration = previous$iteration + 1L, previous = previous$current,
+              current = if (accepted) proposal else previous$current,
+              proposal = proposal, alpha = alpha, u = u, accepted = accepted))
+  })
+  output$nest_status <- renderText({
+    s <- nest()
+    if (!s$iteration) return("Click Next nest iteration to begin at occupancy probability 0.55.")
+    if (is.na(s$u)) return(sprintf("Iteration %d. Gibbs drew %.3f directly from the posterior.",
+                                   s$iteration, s$current))
+    sprintf("Iteration %d. Previous %.3f. Proposal %.3f. Acceptance probability α = %.3f. Uniform draw u = %.3f. %s. Current state %.3f.",
+            s$iteration, s$previous, s$proposal, s$alpha, s$u,
+            if (s$accepted) "Accepted because u < α" else "Rejected because u ≥ α", s$current)
+  })
+  output$nest_plot <- renderPlot({
+    s <- nest()
+    grid <- seq(0, 1, length.out = 301)
+    par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+    plot(grid, dbinom(7, 20, grid), type = "l", lwd = 2,
+         xlab = "Occupancy probability", ylab = "Likelihood", main = "Likelihood of 7 occupied nests")
+    abline(v = 7 / 20, lty = 2)
+    mtext("Maximum at 0.35", line = 0.4)
+    plot(grid, dbeta(grid, 9, 15), type = "l", lwd = 2, col = "#164fa0",
+         xlab = "Occupancy probability", ylab = "Density", main = "Prior and posterior")
+    lines(grid, dbeta(grid, 2, 2), col = "#4d3580", lty = 2, lwd = 2)
+    legend("topright", c("Posterior", "Prior"), col = c("#164fa0", "#4d3580"),
+           lty = c(1, 2), bty = "n")
+    if (s$iteration && !is.na(s$u)) {
+      previous_density <- dbeta(s$previous, 9, 15)
+      points(s$previous, previous_density, pch = 1, cex = 1.4)
+      if (s$proposal > 0 && s$proposal < 1) {
+        proposed_density <- dbeta(s$proposal, 9, 15)
+        draw_height <- s$u * previous_density
+        abline(v = s$proposal, lty = 3, col = "grey65")
+        points(s$proposal, draw_height, pch = 4, lwd = 2)
+        points(s$proposal, proposed_density, pch = 16,
+               col = if (s$accepted) "#168050" else "#b62636", cex = 1.4)
+      }
+    } else {
+      points(s$current, dbeta(s$current, 9, 15), pch = 16, col = "#168050", cex = 1.4)
+    }
   })
 }
 
