@@ -67,9 +67,6 @@ ui <- fluidPage(
       checkboxInput("burn", "Omit the first 100 iterations from marginals", FALSE),
       tags$hr(), textOutput("status"), textOutput("prior_text"),
       p("Changing sampler or prior starts a fresh chain. Each Gibbs iteration updates all three parameters from their full conditional distributions.")),
-      conditionalPanel("input.lesson === 'data'",
-        h3("Lizard survey"),
-        p("The regression tab uses these simulated observations to estimate the intercept, slope and error SD.")),
       conditionalPanel("input.lesson === 'nests'",
         h3("Nest survey and sampler"),
         numericInput("nest_n", "Number of nests", 20, min = 1, max = 500, step = 1),
@@ -89,25 +86,8 @@ ui <- fluidPage(
       )
     ),
     mainPanel(
-      tabsetPanel(id = "lesson", selected = "regression",
-        tabPanel("Sampler and marginals", value = "regression",
-          div(class = "panel-card", h3("Joint views"),
-            p("Red circles mark proposals, green dots mark accepted proposals, and the blue line connects recent chain states. The blue ring marks the current state. Rejection repeats the previous state. Plot limits stay fixed, so extreme proposals can fall outside the view."),
-            plotOutput("joint", height = "315px")),
-          div(class = "panel-card", h3("Prior and accumulating posterior draws"),
-            p("Simulation truth: intercept 65 mm at sea level, slope +6 mm per 100 m, and error SD 4 mm."),
-            p("Solid blue marks the maximum-likelihood estimate from the observed data. Dashed green marks the posterior mean estimated from the retained draws. Dotted grey marks the simulation truth."),
-            p("The posterior is fixed by the data and prior. Its histogram changes as draws accumulate. Repeated states after rejection count toward the histogram. Curves show the prior over the displayed range."),
-            plotOutput("marginal", height = "325px"))),
-        tabPanel("Data and model", value = "data",
-          div(class = "panel-card", h3("Simulated lizard survey"),
-            p("Elevation is measured in 100 m units above sea level. The intercept is expected length at 0 m and the slope is the expected change per 100 m."),
-            p("The observations are modelled as normal with mean intercept + slope × elevation in 100 m units and constant error SD."),
-            p("The simulator used an intercept of 65 mm, a slope of +6 mm per 100 m, and an error SD of 4 mm."),
-            plotOutput("data", height = "350px"),
-            p("Metropolis–Hastings proposes a joint normal random walk on intercept, slope and log(error SD). Gibbs uses a normal conditional for each regression coefficient and an inverse-gamma conditional for the error variance. The diffuse option uses broad, proper priors.")
-          )),
-        tabPanel("How the samplers differ", value = "nests",
+      tabsetPanel(id = "lesson", selected = "nests",
+        tabPanel("Occupancy: 1 parameter", value = "nests",
           div(class = "panel-card", h3("One parameter: probability a nest is occupied"),
             textOutput("nest_data_summary"),
             plotOutput("nest_plot", height = "430px"),
@@ -134,6 +114,22 @@ ui <- fluidPage(
               ),
               textOutput("nest_posterior_example")
             )
+          )),
+        tabPanel("Regression: 3 parameters", value = "regression",
+          div(class = "panel-card", h3("Joint views"),
+            p("Red circles mark proposals, green dots mark accepted proposals, and the blue line connects recent chain states. The blue ring marks the current state. Rejection repeats the previous state. Plot limits stay fixed, so extreme proposals can fall outside the view."),
+            plotOutput("joint", height = "315px")),
+          div(class = "panel-card", h3("Prior and accumulating posterior draws"),
+            p("Simulation truth: intercept 65 mm at sea level, slope +6 mm per 100 m, and error SD 4 mm."),
+            p("Solid blue marks the maximum-likelihood estimate from the observed data. Dashed green marks the posterior mean estimated from the retained draws. Dotted grey marks the simulation truth."),
+            p("The posterior is fixed by the data and prior. Its histogram changes as draws accumulate. Repeated states after rejection count toward the histogram. Curves show the prior over the displayed range."),
+            plotOutput("marginal", height = "325px")),
+          div(class = "panel-card", h3("Data and model"),
+            p("Elevation is measured in 100 m units above sea level. The intercept is expected length at 0 m and the slope is the expected change per 100 m."),
+            p("The observations are modelled as normal with mean intercept + slope × elevation in 100 m units and constant error SD."),
+            p("The simulator used an intercept of 65 mm, a slope of +6 mm per 100 m, and an error SD of 4 mm."),
+            plotOutput("data", height = "350px"),
+            p("Metropolis–Hastings proposes a joint normal random walk on intercept, slope and log(error SD). Gibbs uses a normal conditional for each regression coefficient and an inverse-gamma conditional for the error variance. The diffuse option uses broad, proper priors.")
           ))
       )
     )
