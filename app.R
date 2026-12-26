@@ -94,6 +94,13 @@ ui <- fluidPage(
               column(4, actionButton("nest_draw", "Draw a new sample"))
             ),
             textOutput("nest_data_summary"),
+            radioButtons("nest_sampler", "Nest sampler",
+                         c("Metropolis–Hastings", "Gibbs"), inline = TRUE),
+            actionButton("nest_step", "Next nest iteration"),
+            actionButton("nest_batch", "Run 250 nest iterations"),
+            actionButton("nest_reset", "Reset nest example"),
+            plotOutput("nest_plot", height = "430px"),
+            uiOutput("nest_status"),
             tags$details(open = "open",
               tags$summary("Derive the exact posterior"),
               p("Let p be the occupancy probability, n the number of nests sampled, and k the number occupied. The formulas below apply for 0 < p < 1."),
@@ -112,14 +119,8 @@ ui <- fluidPage(
             p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
             p("Metropolis–Hastings proposes a nearby occupancy probability. With this symmetric proposal, calculate r by dividing prior × likelihood at the proposal by prior × likelihood at the current value. The posterior normalising constant cancels, so we can compute α = min(1, r) directly from the prior and likelihood."),
             p("If the proposal has higher posterior density than the current value, r > 1 and α = 1. If its density is half the current density, r = 0.5 and α = 0.5. Proposals outside (0, 1) have posterior density zero."),
-            p("On the posterior plot, the black cross shows the uniform draw multiplied by the posterior density at the previous state. If the cross falls below the curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected."),
-            radioButtons("nest_sampler", "Nest sampler",
-                         c("Metropolis–Hastings", "Gibbs"), inline = TRUE),
-            actionButton("nest_step", "Next nest iteration"),
-            actionButton("nest_batch", "Run 250 nest iterations"),
-            actionButton("nest_reset", "Reset nest example"),
-            plotOutput("nest_plot", height = "430px"),
-            uiOutput("nest_status")
+            p("In the right plot, the black cross shows the uniform draw multiplied by prior × likelihood at the previous state. If the cross falls below the target curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected."),
+            plotOutput("nest_likelihood", height = "260px")
           ))
       )
     )
@@ -314,11 +315,6 @@ server <- function(input, output, session) {
     posterior_density <- function(p) dbeta(p, shape[1], shape[2])
     mle_p <- d$occupied / d$n
     par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
-    plot(grid, dbinom(d$occupied, d$n, grid), type = "l", lwd = 2,
-         xlab = "Occupancy probability", ylab = "Likelihood",
-         main = sprintf("Likelihood: %d occupied of %d", d$occupied, d$n))
-    abline(v = mle_p, col = "#164fa0", lwd = 2)
-    mtext(sprintf("Maximum at %.3f", mle_p), line = 0.4)
     bins <- if (length(s$draws)) hist(s$draws, breaks = seq(0, 1, length.out = 26),
                                           plot = FALSE) else NULL
     plot(grid, posterior_density(grid), type = "n",
@@ -333,11 +329,24 @@ server <- function(input, output, session) {
     abline(v = mle_p, col = "#164fa0")
     abline(v = shape[1] / sum(shape), col = "#168050", lty = 2)
     if (length(s$draws)) abline(v = mean(s$draws), col = "#ad4e00", lty = 4, lwd = 2)
+    legend("topleft", c("Maximum likelihood", "Exact posterior mean",
+                        "Simulation truth", "Mean of accumulated draws"),
+           col = c("#164fa0", "#168050", "grey35", "#ad4e00"), lty = 1:4,
+           title = "Vertical lines", bg = "white", cex = 0.75)
+    legend("topright", c("Exact posterior", "Prior", "Draw histogram"),
+           col = c("#183b32", "#4d3580", "#bee2ce"), lty = c(1, 2, NA),
+           pch = c(NA, NA, 15), bg = "white", cex = 0.75)
+
+    target <- function(p) dbeta(p, 2, 2) * dbinom(d$occupied, d$n, p)
+    plot(grid, target(grid), type = "l", lwd = 2, col = "#183b32",
+         ylim = c(0, 1.55 * max(target(grid))),
+         xlab = "Occupancy probability", ylab = "Prior × likelihood",
+         main = "Unnormalised target")
     if (s$iteration && !is.na(s$u)) {
-      previous_density <- posterior_density(s$previous)
+      previous_density <- target(s$previous)
       points(s$previous, previous_density, pch = 1, cex = 1.4)
       if (s$proposal > 0 && s$proposal < 1) {
-        proposed_density <- posterior_density(s$proposal)
+        proposed_density <- target(s$proposal)
         draw_height <- s$u * previous_density
         abline(v = s$proposal, lty = 3, col = "grey65")
         points(s$proposal, draw_height, pch = 4, lwd = 2)
@@ -345,23 +354,24 @@ server <- function(input, output, session) {
                col = if (s$accepted) "#168050" else "#b62636", cex = 1.4)
       }
     } else {
-      points(s$current, posterior_density(s$current), pch = 16, col = "#168050", cex = 1.4)
+      points(s$current, target(s$current), pch = 16, col = "#168050", cex = 1.4)
     }
-    legend("topleft", c("Maximum likelihood", "Exact posterior mean",
-                        "Simulation truth", "Mean of accumulated draws"),
-           col = c("#164fa0", "#168050", "grey35", "#ad4e00"), lty = 1:4,
-           title = "Vertical lines", bg = "white", cex = 0.75)
     if (input$nest_sampler == "Gibbs") {
-      legend("topright", c("Exact posterior", "Prior", "Draw histogram", "Current draw"),
-             col = c("#183b32", "#4d3580", "#bee2ce", "#168050"),
-             lty = c(1, 2, NA, NA), pch = c(NA, NA, 15, 16), bg = "white", cex = 0.8)
+      legend("topright", "Current state", col = "#168050", pch = 16, bg = "white", cex = 0.8)
     } else {
-      legend("topright", c("Exact posterior", "Prior", "Draw histogram", "Previous state", "Uniform draw × previous density",
+      legend("topright", c("Previous state", "Uniform draw × previous target",
                            "Accepted proposal", "Rejected proposal"),
-             col = c("#183b32", "#4d3580", "#bee2ce", "black", "black", "#168050", "#b62636"),
-             lty = c(1, 2, rep(NA, 5)), pch = c(NA, NA, 15, 1, 4, 16, 16),
+             col = c("black", "black", "#168050", "#b62636"), pch = c(1, 4, 16, 16),
              bg = "white", cex = 0.75)
     }
+  })
+  output$nest_likelihood <- renderPlot({
+    d <- nest_sample()
+    grid <- seq(0, 1, length.out = 1001)
+    plot(grid, dbinom(d$occupied, d$n, grid), type = "l", lwd = 2,
+         xlab = "Occupancy probability", ylab = "Likelihood",
+         main = sprintf("Likelihood of %d occupied nests out of %d", d$occupied, d$n))
+    abline(v = d$occupied / d$n, col = "#164fa0", lwd = 2)
   })
 }
 
