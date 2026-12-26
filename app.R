@@ -125,8 +125,7 @@ ui <- fluidPage(
             p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
             p("Metropolis–Hastings proposes a nearby occupancy probability. With this symmetric proposal, calculate r by dividing prior × likelihood at the proposal by prior × likelihood at the current value. The posterior normalising constant cancels, so we can compute α = min(1, r) directly from the prior and likelihood."),
             p("If the proposal has higher posterior density than the current value, r > 1 and α = 1. If its density is half the current density, r = 0.5 and α = 0.5. Proposals outside (0, 1) have posterior density zero."),
-            p("In the right plot, the black cross shows the uniform draw multiplied by prior × likelihood at the previous state. If the cross falls below the target curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected."),
-            plotOutput("nest_likelihood", height = "260px")
+            p("In the right plot, the black cross shows the uniform draw multiplied by prior × likelihood at the previous state. If the cross falls below the target curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected.")
           ))
       )
     )
@@ -342,6 +341,9 @@ server <- function(input, output, session) {
     grid <- seq(0, 1, length.out = 1001)
     posterior_density <- function(p) dbeta(p, shape[1], shape[2])
     mle_p <- d$occupied / d$n
+    posterior_peak <- posterior_density((shape[1] - 1) / (sum(shape) - 2))
+    likelihood <- dbinom(d$occupied, d$n, grid) /
+      dbinom(d$occupied, d$n, mle_p) * posterior_peak
     par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
     bins <- if (length(s$draws)) hist(s$draws, breaks = seq(0, 1, length.out = 26),
                                           plot = FALSE) else NULL
@@ -352,6 +354,7 @@ server <- function(input, output, session) {
          main = sprintf("Exact posterior and %d draws", length(s$draws)))
     if (!is.null(bins)) plot(bins, freq = FALSE, add = TRUE, col = "#bee2ce", border = "white")
     lines(grid, posterior_density(grid), lwd = 2, col = "#183b32")
+    lines(grid, likelihood, col = "#875700", lty = 5, lwd = 2)
     lines(grid, dbeta(grid, 2, 2), col = "#4d3580", lty = 2, lwd = 2)
     abline(v = d$truth, col = "grey35", lty = 3)
     abline(v = mle_p, col = "#164fa0")
@@ -361,9 +364,9 @@ server <- function(input, output, session) {
                         "Simulation truth", "Mean of accumulated draws"),
            col = c("#164fa0", "#168050", "grey35", "#ad4e00"), lty = 1:4,
            title = "Vertical lines", bg = "white", cex = 0.75)
-    legend("topright", c("Exact posterior", "Prior", "Draw histogram"),
-           col = c("#183b32", "#4d3580", "#bee2ce"), lty = c(1, 2, NA),
-           pch = c(NA, NA, 15), bg = "white", cex = 0.75)
+    legend("topright", c("Exact posterior", "Prior", "Likelihood (rescaled)", "Draw histogram"),
+           col = c("#183b32", "#4d3580", "#875700", "#bee2ce"), lty = c(1, 2, 5, NA),
+           pch = c(NA, NA, NA, 15), bg = "white", cex = 0.75)
 
     target <- function(p) dbeta(p, 2, 2) * dbinom(d$occupied, d$n, p)
     plot(grid, target(grid), type = "l", lwd = 2, col = "#183b32",
@@ -392,14 +395,6 @@ server <- function(input, output, session) {
              col = c("black", "black", "#168050", "#b62636"), pch = c(1, 4, 16, 16),
              bg = "white", cex = 0.75)
     }
-  })
-  output$nest_likelihood <- renderPlot({
-    d <- nest_sample()
-    grid <- seq(0, 1, length.out = 1001)
-    plot(grid, dbinom(d$occupied, d$n, grid), type = "l", lwd = 2,
-         xlab = "Occupancy probability", ylab = "Likelihood",
-         main = sprintf("Likelihood of %d occupied nests out of %d", d$occupied, d$n))
-    abline(v = d$occupied / d$n, col = "#164fa0", lwd = 2)
   })
 }
 
