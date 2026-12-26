@@ -94,6 +94,8 @@ ui <- fluidPage(
               column(4, actionButton("nest_draw", "Draw a new sample"))
             ),
             textOutput("nest_data_summary"),
+            p("The Beta prior and binomial likelihood give an exact Beta posterior as soon as the sample is drawn. The curve is shown from the start as a reference. The histogram builds a Monte Carlo approximation to that fixed curve as you collect draws. It can be rough or misleading early in the chain."),
+            p("In more complex models, an exact posterior curve is often unavailable. Metropolis–Hastings can still compare relative posterior densities because the normalising constant cancels in the ratio."),
             p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
             p("Metropolis–Hastings proposes a nearby occupancy probability and compares the heights of the posterior curve at the proposed and current values. With this symmetric proposal, the acceptance probability is α = min(1, r), where r is the proposed value’s posterior density divided by the current value’s posterior density."),
             p("If the proposal has higher posterior density than the current value, r > 1 and α = 1. If its density is half the current density, r = 0.5 and α = 0.5. Proposals outside (0, 1) have posterior density zero."),
@@ -101,6 +103,7 @@ ui <- fluidPage(
             radioButtons("nest_sampler", "Nest sampler",
                          c("Metropolis–Hastings", "Gibbs"), inline = TRUE),
             actionButton("nest_step", "Next nest iteration"),
+            actionButton("nest_batch", "Run 250 nest iterations"),
             actionButton("nest_reset", "Reset nest example"),
             plotOutput("nest_plot", height = "430px"),
             uiOutput("nest_status")
@@ -215,13 +218,14 @@ server <- function(input, output, session) {
     d <- nest_sample()
     c(2 + d$occupied, 2 + d$n - d$occupied)
   })
-  nest <- reactiveVal(list(iteration = 0L, current = 0.55))
+  fresh_nest <- function() list(iteration = 0L, current = 0.55, draws = numeric())
+  nest <- reactiveVal(fresh_nest())
   observeEvent(input$nest_draw, {
     req(is.finite(input$nest_n), input$nest_n >= 1, input$nest_n <= 500,
         input$nest_n == floor(input$nest_n))
     nest_sample(list(n = input$nest_n, occupied = rbinom(1, input$nest_n, input$nest_truth),
                      truth = input$nest_truth))
-    nest(list(iteration = 0L, current = 0.55))
+    nest(fresh_nest())
   })
   output$nest_data_summary <- renderText({
     d <- nest_sample()
@@ -230,27 +234,33 @@ server <- function(input, output, session) {
             d$occupied, d$n, d$truth, d$occupied / d$n, shape[1], shape[2], shape[1] / sum(shape))
   })
   observeEvent(list(input$nest_sampler, input$nest_reset), {
-    nest(list(iteration = 0L, current = 0.55))
+    nest(fresh_nest())
   }, ignoreInit = TRUE)
-  observeEvent(input$nest_step, {
+  advance_nest <- function(n) {
     previous <- nest()
     gibbs_mode <- input$nest_sampler == "Gibbs"
     shape <- posterior()
-    proposal <- if (gibbs_mode) rbeta(1, shape[1], shape[2]) else rnorm(1, previous$current, 0.15)
-    log_current <- dbeta(previous$current, shape[1], shape[2], log = TRUE)
-    log_proposal <- dbeta(proposal, shape[1], shape[2], log = TRUE)
-    current_density <- exp(log_current)
-    proposal_density <- exp(log_proposal)
-    ratio <- if (gibbs_mode) NA_real_ else exp(log_proposal - log_current)
-    alpha <- if (gibbs_mode) 1 else min(1, ratio)
-    u <- if (gibbs_mode) NA_real_ else runif(1)
-    accepted <- gibbs_mode || u < alpha
-    nest(list(iteration = previous$iteration + 1L, previous = previous$current,
-              current = if (accepted) proposal else previous$current,
-              proposal = proposal, current_density = current_density,
-              proposal_density = proposal_density, ratio = ratio,
-              alpha = alpha, u = u, accepted = accepted))
-  })
+    current <- previous$current
+    draws <- numeric(n)
+    for (i in seq_len(n)) {
+      start <- current
+      proposal <- if (gibbs_mode) rbeta(1, shape[1], shape[2]) else rnorm(1, start, 0.15)
+      log_current <- dbeta(start, shape[1], shape[2], log = TRUE)
+      log_proposal <- dbeta(proposal, shape[1], shape[2], log = TRUE)
+      ratio <- if (gibbs_mode) NA_real_ else exp(log_proposal - log_current)
+      alpha <- if (gibbs_mode) 1 else min(1, ratio)
+      u <- if (gibbs_mode) NA_real_ else runif(1)
+      accepted <- gibbs_mode || u < alpha
+      if (accepted) current <- proposal
+      draws[i] <- current
+    }
+    nest(list(iteration = previous$iteration + n, previous = start,
+              current = current, proposal = proposal, current_density = exp(log_current),
+              proposal_density = exp(log_proposal), ratio = ratio,
+              alpha = alpha, u = u, accepted = accepted, draws = c(previous$draws, draws)))
+  }
+  observeEvent(input$nest_step, advance_nest(1L))
+  observeEvent(input$nest_batch, advance_nest(250L))
   output$nest_status <- renderUI({
     s <- nest()
     if (!s$iteration) return(p("Click Next nest iteration to begin at occupancy probability 0.55."))
@@ -285,9 +295,15 @@ server <- function(input, output, session) {
          main = sprintf("Likelihood: %d occupied of %d", d$occupied, d$n))
     abline(v = mle_p, col = "#164fa0", lwd = 2)
     mtext(sprintf("Maximum at %.3f", mle_p), line = 0.4)
-    plot(grid, posterior_density(grid), type = "l", lwd = 2, col = "#183b32",
-         ylim = c(0, 1.55 * max(1.5, posterior_density((shape[1] - 1) / (sum(shape) - 2)))),
-         xlab = "Occupancy probability", ylab = "Density", main = "Prior and posterior")
+    bins <- if (length(s$draws)) hist(s$draws, breaks = seq(0, 1, length.out = 26),
+                                          plot = FALSE) else NULL
+    plot(grid, posterior_density(grid), type = "n",
+         ylim = c(0, 1.55 * max(1.5, posterior_density((shape[1] - 1) / (sum(shape) - 2)),
+                                bins$density)),
+         xlab = "Occupancy probability", ylab = "Density",
+         main = sprintf("Exact posterior and %d draws", length(s$draws)))
+    if (!is.null(bins)) plot(bins, freq = FALSE, add = TRUE, col = "#bee2ce", border = "white")
+    lines(grid, posterior_density(grid), lwd = 2, col = "#183b32")
     lines(grid, dbeta(grid, 2, 2), col = "#4d3580", lty = 2, lwd = 2)
     abline(v = d$truth, col = "grey35", lty = 3)
     abline(v = mle_p, col = "#164fa0")
@@ -310,14 +326,14 @@ server <- function(input, output, session) {
            col = c("#164fa0", "#168050", "grey35"), lty = 1:3,
            title = "Vertical lines", bg = "white", cex = 0.75)
     if (input$nest_sampler == "Gibbs") {
-      legend("topright", c("Posterior", "Prior", "Current draw"),
-             col = c("#183b32", "#4d3580", "#168050"),
-             lty = c(1, 2, NA), pch = c(NA, NA, 16), bg = "white", cex = 0.8)
+      legend("topright", c("Exact posterior", "Prior", "Draw histogram", "Current draw"),
+             col = c("#183b32", "#4d3580", "#bee2ce", "#168050"),
+             lty = c(1, 2, NA, NA), pch = c(NA, NA, 15, 16), bg = "white", cex = 0.8)
     } else {
-      legend("topright", c("Posterior", "Prior", "Previous state", "Uniform draw × previous density",
+      legend("topright", c("Exact posterior", "Prior", "Draw histogram", "Previous state", "Uniform draw × previous density",
                            "Accepted proposal", "Rejected proposal"),
-             col = c("#183b32", "#4d3580", "black", "black", "#168050", "#b62636"),
-             lty = c(1, 2, rep(NA, 4)), pch = c(NA, NA, 1, 4, 16, 16),
+             col = c("#183b32", "#4d3580", "#bee2ce", "black", "black", "#168050", "#b62636"),
+             lty = c(1, 2, rep(NA, 5)), pch = c(NA, NA, 15, 1, 4, 16, 16),
              bg = "white", cex = 0.75)
     }
   })
