@@ -94,6 +94,19 @@ ui <- fluidPage(
               column(4, actionButton("nest_draw", "Draw a new sample"))
             ),
             textOutput("nest_data_summary"),
+            tags$details(open = "open",
+              tags$summary("Derive the exact posterior"),
+              p("Let p be the occupancy probability, n the number of nests sampled, and k the number occupied. The formulas below apply for 0 < p < 1."),
+              tags$ul(
+                tags$li(strong("Prior. "), HTML("Beta(2, 2) gives density π(p) = 6p(1 − p).")),
+                tags$li(strong("Likelihood. "), HTML("L(p; k, n) = choose(n, k) p<sup>k</sup>(1 − p)<sup>n−k</sup>.")),
+                tags$li(strong("Multiply prior and likelihood. "),
+                        HTML("The product is proportional to p<sup>k+1</sup>(1 − p)<sup>n−k+1</sup>. The factors 6 and choose(n, k) are constant in p.")),
+                tags$li(strong("Posterior. "),
+                        HTML("Divide by the Beta function B(k + 2, n − k + 2) to get the density p<sup>k+1</sup>(1 − p)<sup>n−k+1</sup> / B(k + 2, n − k + 2). This is Beta(k + 2, n − k + 2)."))
+              ),
+              textOutput("nest_posterior_example")
+            ),
             p("The Beta prior and binomial likelihood give an exact Beta posterior as soon as the sample is drawn. The curve is shown from the start as a reference. The histogram builds a Monte Carlo approximation to that fixed curve as you collect draws. It can be rough or misleading early in the chain."),
             p("In more complex models, an exact posterior curve is often unavailable. Metropolis–Hastings can still compare relative posterior densities because the normalising constant cancels in the ratio."),
             p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
@@ -232,6 +245,12 @@ server <- function(input, output, session) {
     shape <- posterior()
     sprintf("Current sample: %d occupied out of %d nests, with true probability %.2f. The likelihood peaks at %.3f. The Beta(2, 2) prior gives a Beta(%d, %d) posterior with mean %.3f. Draw a new sample to apply changes to the sampling controls.",
             d$occupied, d$n, d$truth, d$occupied / d$n, shape[1], shape[2], shape[1] / sum(shape))
+  })
+  output$nest_posterior_example <- renderText({
+    d <- nest_sample()
+    sprintf("For the current sample, k = %d and n − k = %d, giving Beta(%d + 2, %d + 2) = Beta(%d, %d).",
+            d$occupied, d$n - d$occupied, d$occupied, d$n - d$occupied,
+            d$occupied + 2, d$n - d$occupied + 2)
   })
   observeEvent(list(input$nest_sampler, input$nest_reset), {
     nest(fresh_nest())
