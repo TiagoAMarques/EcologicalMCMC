@@ -341,11 +341,11 @@ server <- function(input, output, session) {
         tags$li(sprintf("Uniform(0, 1) draw u = %.6g. Compare u with α = %.6g. %s. The chain is now at %.4f.",
                         s$u, s$alpha,
                         if (s$accepted) "Accepted because u < α" else "Rejected because u ≥ α",
-                        s$current),
-                p(sprintf("Equivalent check in the right plot. At the proposed value, the cross has height u × the previous target = %.6g × %.6g = %.6g. Compare it with the target height at the proposal (%.6g). A cross below the target means accept. A cross at or above it means reject. This gives the same decision as comparing u with α.",
+                        s$current)),
+        tags$li(p(sprintf("Equivalent to step 3. In the right plot, the cross height is u × the previous target = %.6g × %.6g = %.6g. The target height at the proposal is %.6g. Accept if the cross is below the target. Otherwise reject. Both checks give the same decision.",
                           s$u, s$current_kernel, s$u * s$current_kernel, s$proposal_kernel)),
                 if (s$proposal <= 0 || s$proposal >= 1)
-                  p("This proposal lies outside (0, 1). Its target is zero and its cross is outside the plot."))
+                  p("This proposal lies outside (0, 1), where the target is zero."))
       )
     )
   })
@@ -388,20 +388,18 @@ server <- function(input, output, session) {
 
     target <- function(p) dbeta(p, 2, 2) * dbinom(d$occupied, d$n, p)
     plot(grid, target(grid), type = "l", lwd = 2, col = "#183b32",
+         xlim = range(0, 1, s$proposal),
          ylim = c(0, 1.55 * max(target(grid))),
          xlab = "Occupancy probability", ylab = "Prior × likelihood",
          main = "Unnormalised target")
     if (s$iteration && !is.na(s$u)) {
       previous_density <- target(s$previous)
       points(s$previous, previous_density, pch = 1, cex = 1.4)
-      if (s$proposal > 0 && s$proposal < 1) {
-        proposed_density <- target(s$proposal)
+        proposed_density <- s$proposal_kernel
         draw_height <- s$u * previous_density
         abline(v = s$proposal, lty = 3, col = "grey65")
-        points(s$proposal, draw_height, pch = 4, lwd = 2)
         points(s$proposal, proposed_density, pch = 16,
                col = if (s$accepted) "#168050" else "#b62636", cex = 1.4)
-      }
     } else {
       points(s$current, target(s$current), pch = 16, col = "#168050", cex = 1.4)
     }
@@ -412,6 +410,10 @@ server <- function(input, output, session) {
                            "Accepted proposal", "Rejected proposal"),
              col = c("black", "black", "#168050", "#b62636"), pch = c(1, 4, 16, 16),
              bg = "white", cex = 0.75)
+      if (s$iteration && !is.na(s$u)) {
+        points(s$proposal, draw_height, pch = 4, col = "white", cex = 2, lwd = 5)
+        points(s$proposal, draw_height, pch = 4, col = "black", cex = 2, lwd = 2)
+      }
     }
   })
 }
