@@ -327,6 +327,7 @@ server <- function(input, output, session) {
     abline(v = d$truth, col = "grey35", lty = 3)
     abline(v = mle_p, col = "#164fa0")
     abline(v = shape[1] / sum(shape), col = "#168050", lty = 2)
+    if (length(s$draws)) abline(v = mean(s$draws), col = "#ad4e00", lty = 4, lwd = 2)
     if (s$iteration && !is.na(s$u)) {
       previous_density <- posterior_density(s$previous)
       points(s$previous, previous_density, pch = 1, cex = 1.4)
@@ -341,8 +342,9 @@ server <- function(input, output, session) {
     } else {
       points(s$current, posterior_density(s$current), pch = 16, col = "#168050", cex = 1.4)
     }
-    legend("topleft", c("Maximum likelihood", "Posterior mean", "Simulation truth"),
-           col = c("#164fa0", "#168050", "grey35"), lty = 1:3,
+    legend("topleft", c("Maximum likelihood", "Exact posterior mean",
+                        "Simulation truth", "Mean of accumulated draws"),
+           col = c("#164fa0", "#168050", "grey35", "#ad4e00"), lty = 1:4,
            title = "Vertical lines", bg = "white", cex = 0.75)
     if (input$nest_sampler == "Gibbs") {
       legend("topright", c("Exact posterior", "Prior", "Draw histogram", "Current draw"),
