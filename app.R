@@ -285,7 +285,7 @@ server <- function(input, output, session) {
   output$nest_data_summary <- renderText({
     d <- nest_sample()
     shape <- posterior()
-    sprintf("Current sample: %d occupied out of %d nests, with true probability %.2f. The likelihood peaks at %.3f. The Beta(2, 2) prior gives a Beta(%d, %d) posterior with mean %.3f. Draw a new sample to apply changes to the sampling controls.",
+    sprintf("Current sample: %d occupied out of %d nests, with true probability of a nest being occupied being %.2f. The likelihood peaks at %.3f. The Beta(2, 2) prior gives a Beta(%d, %d) posterior with mean %.3f. Draw a new sample to apply changes to the sampling controls.",
             d$occupied, d$n, d$truth, d$occupied / d$n, shape[1], shape[2], shape[1] / sum(shape))
   })
   output$nest_posterior_example <- renderText({
@@ -429,7 +429,7 @@ server <- function(input, output, session) {
         abline(v = s$proposal, lty = 3, col = "grey65")
         points(s$proposal, proposed_density, pch = 16,
                col = if (s$accepted) "#168050" else "#b62636", cex = 1.4)
-    } else {
+    } else if (s$iteration > 0) {
       points(s$current, target(s$current), pch = 16, col = "#168050", cex = 1.4)
     }
     if (input$nest_sampler == "Gibbs") {
