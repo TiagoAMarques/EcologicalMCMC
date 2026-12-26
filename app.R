@@ -330,7 +330,11 @@ server <- function(input, output, session) {
         tags$li(sprintf("Uniform(0, 1) draw u = %.6g. Compare u with α = %.6g. %s. The chain is now at %.4f.",
                         s$u, s$alpha,
                         if (s$accepted) "Accepted because u < α" else "Rejected because u ≥ α",
-                        s$current))
+                        s$current),
+                p(sprintf("Equivalent check in the right plot. At the proposed value, the cross has height u × the previous target = %.6g × %.6g = %.6g. Compare it with the target height at the proposal (%.6g). A cross below the target means accept. A cross at or above it means reject. This gives the same decision as comparing u with α.",
+                          s$u, s$current_kernel, s$u * s$current_kernel, s$proposal_kernel)),
+                if (s$proposal <= 0 || s$proposal >= 1)
+                  p("This proposal lies outside (0, 1). Its target is zero and its cross is outside the plot."))
       )
     )
   })
