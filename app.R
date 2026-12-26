@@ -111,6 +111,7 @@ ui <- fluidPage(
           div(class = "panel-card", h3("One parameter: probability a nest is occupied"),
             textOutput("nest_data_summary"),
             plotOutput("nest_plot", height = "430px"),
+            textOutput("nest_histogram_status"),
             uiOutput("nest_status"),
             tags$details(open = "open",
               tags$summary("Derive the exact posterior"),
@@ -318,6 +319,11 @@ server <- function(input, output, session) {
   }
   observeEvent(input$nest_step, advance_nest(1L))
   observeEvent(input$nest_batch, advance_nest(250L))
+  output$nest_histogram_status <- renderText({
+    n <- length(nest()$draws)
+    if (!n) return("The histogram appears after the first nest iteration.")
+    sprintf("The left histogram contains %d chain states, including repeats after rejection.", n)
+  })
   output$nest_status <- renderUI({
     s <- nest()
     if (!s$iteration) return(p("Click Next nest iteration to begin at occupancy probability 0.55."))
@@ -361,7 +367,10 @@ server <- function(input, output, session) {
                                 bins$density)),
          xlab = "Occupancy probability", ylab = "Density",
          main = sprintf("Exact posterior and %d draws", length(s$draws)))
-    if (!is.null(bins)) plot(bins, freq = FALSE, add = TRUE, col = "#bee2ce", border = "white")
+    if (!is.null(bins)) {
+      rect(head(bins$breaks, -1), 0, tail(bins$breaks, -1), bins$density,
+           col = "#93cdb0", border = "#426b58")
+    }
     lines(grid, posterior_density(grid), lwd = 2, col = "#183b32")
     lines(grid, likelihood, col = "#875700", lty = 5, lwd = 2)
     lines(grid, dbeta(grid, 2, 2), col = "#4d3580", lty = 2, lwd = 2)
@@ -374,7 +383,7 @@ server <- function(input, output, session) {
            col = c("#164fa0", "#168050", "grey35", "#ad4e00"), lty = 1:4,
            title = "Vertical lines", bg = "white", cex = 0.75)
     legend("topright", c("Exact posterior", "Prior", "Likelihood (rescaled)", "Draw histogram"),
-           col = c("#183b32", "#4d3580", "#875700", "#bee2ce"), lty = c(1, 2, 5, NA),
+           col = c("#183b32", "#4d3580", "#875700", "#93cdb0"), lty = c(1, 2, 5, NA),
            pch = c(NA, NA, NA, 15), bg = "white", cex = 0.75)
 
     target <- function(p) dbeta(p, 2, 2) * dbinom(d$occupied, d$n, p)
