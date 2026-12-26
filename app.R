@@ -112,7 +112,15 @@ ui <- fluidPage(
             textOutput("nest_data_summary"),
             plotOutput("nest_plot", height = "430px"),
             textOutput("nest_histogram_status"),
+            h4("Reading the right plot"),
+            p("The right plot shows prior × likelihood. Metropolis–Hastings divides its value at the proposal by its value at the current state to get r. For this symmetric proposal, the acceptance probability is α = min(1, r). A proposal with half the current target height has acceptance probability 0.5. Proposals outside (0, 1) have target height zero."),
+            p("At the proposed probability, the black cross shows the uniform draw multiplied by the target height at the previous state. A cross below the target curve means accept. The proposal dot is green if accepted and red if rejected."),
             uiOutput("nest_status"),
+            tags$hr(),
+            h4("What the two samplers are doing"),
+            p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update conditions on the current values of the other parameters."),
+            p("Metropolis–Hastings uses the ratio of the unnormalised targets. The posterior normalising constant cancels from that ratio."),
+            p("The left plot shows the exact Beta posterior as a reference. It is fixed once the sample and prior are set. The histogram approximates it as draws accumulate and can be rough early in the chain."),
             tags$details(open = "open",
               tags$summary("Derive the exact posterior"),
               p("Let p be the occupancy probability, n the number of nests sampled, and k the number occupied. The formulas below apply for 0 < p < 1."),
@@ -125,13 +133,7 @@ ui <- fluidPage(
                         HTML("Divide by the Beta function B(k + 2, n − k + 2) to get the density p<sup>k+1</sup>(1 − p)<sup>n−k+1</sup> / B(k + 2, n − k + 2). This is Beta(k + 2, n − k + 2)."))
               ),
               textOutput("nest_posterior_example")
-            ),
-            p("The Beta prior and binomial likelihood give an exact Beta posterior as soon as the sample is drawn. The curve is shown from the start as a reference. The histogram builds a Monte Carlo approximation to that fixed curve as you collect draws. It can be rough or misleading early in the chain."),
-            p("In more complex models, an exact posterior curve is often unavailable. Metropolis–Hastings can still compare relative posterior densities because the normalising constant cancels in the ratio."),
-            p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
-            p("Metropolis–Hastings proposes a nearby occupancy probability. With this symmetric proposal, calculate r by dividing prior × likelihood at the proposal by prior × likelihood at the current value. The posterior normalising constant cancels, so we can compute α = min(1, r) directly from the prior and likelihood."),
-            p("If the proposal has higher posterior density than the current value, r > 1 and α = 1. If its density is half the current density, r = 0.5 and α = 0.5. Proposals outside (0, 1) have posterior density zero."),
-            p("In the right plot, the black cross shows the uniform draw multiplied by prior × likelihood at the previous state. If the cross falls below the target curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected.")
+            )
           ))
       )
     )
