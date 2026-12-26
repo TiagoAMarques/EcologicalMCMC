@@ -285,8 +285,8 @@ server <- function(input, output, session) {
          main = sprintf("Likelihood: %d occupied of %d", d$occupied, d$n))
     abline(v = mle_p, col = "#164fa0", lwd = 2)
     mtext(sprintf("Maximum at %.3f", mle_p), line = 0.4)
-    plot(grid, posterior_density(grid), type = "l", lwd = 2, col = "#164fa0",
-         ylim = c(0, max(1.5, posterior_density((shape[1] - 1) / (sum(shape) - 2)))),
+    plot(grid, posterior_density(grid), type = "l", lwd = 2, col = "#183b32",
+         ylim = c(0, 1.55 * max(1.5, posterior_density((shape[1] - 1) / (sum(shape) - 2)))),
          xlab = "Occupancy probability", ylab = "Density", main = "Prior and posterior")
     lines(grid, dbeta(grid, 2, 2), col = "#4d3580", lty = 2, lwd = 2)
     abline(v = d$truth, col = "grey35", lty = 3)
@@ -306,14 +306,17 @@ server <- function(input, output, session) {
     } else {
       points(s$current, posterior_density(s$current), pch = 16, col = "#168050", cex = 1.4)
     }
+    legend("topleft", c("Maximum likelihood", "Posterior mean", "Simulation truth"),
+           col = c("#164fa0", "#168050", "grey35"), lty = 1:3,
+           title = "Vertical lines", bg = "white", cex = 0.75)
     if (input$nest_sampler == "Gibbs") {
       legend("topright", c("Posterior", "Prior", "Current draw"),
-             col = c("#164fa0", "#4d3580", "#168050"),
+             col = c("#183b32", "#4d3580", "#168050"),
              lty = c(1, 2, NA), pch = c(NA, NA, 16), bg = "white", cex = 0.8)
     } else {
       legend("topright", c("Posterior", "Prior", "Previous state", "Uniform draw × previous density",
                            "Accepted proposal", "Rejected proposal"),
-             col = c("#164fa0", "#4d3580", "black", "black", "#168050", "#b62636"),
+             col = c("#183b32", "#4d3580", "black", "black", "#168050", "#b62636"),
              lty = c(1, 2, rep(NA, 4)), pch = c(NA, NA, 1, 4, 16, 16),
              bg = "white", cex = 0.75)
     }
