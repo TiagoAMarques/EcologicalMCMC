@@ -110,7 +110,7 @@ ui <- fluidPage(
             p("The Beta prior and binomial likelihood give an exact Beta posterior as soon as the sample is drawn. The curve is shown from the start as a reference. The histogram builds a Monte Carlo approximation to that fixed curve as you collect draws. It can be rough or misleading early in the chain."),
             p("In more complex models, an exact posterior curve is often unavailable. Metropolis–Hastings can still compare relative posterior densities because the normalising constant cancels in the ratio."),
             p("With just one parameter, a Gibbs update draws directly from the posterior and keeps every draw. In the regression, each Gibbs update instead conditions on the current values of the other parameters."),
-            p("Metropolis–Hastings proposes a nearby occupancy probability and compares the heights of the posterior curve at the proposed and current values. With this symmetric proposal, the acceptance probability is α = min(1, r), where r is the proposed value’s posterior density divided by the current value’s posterior density."),
+            p("Metropolis–Hastings proposes a nearby occupancy probability. With this symmetric proposal, calculate r by dividing prior × likelihood at the proposal by prior × likelihood at the current value. The posterior normalising constant cancels, so we can compute α = min(1, r) directly from the prior and likelihood."),
             p("If the proposal has higher posterior density than the current value, r > 1 and α = 1. If its density is half the current density, r = 0.5 and α = 0.5. Proposals outside (0, 1) have posterior density zero."),
             p("On the posterior plot, the black cross shows the uniform draw multiplied by the posterior density at the previous state. If the cross falls below the curve at the proposed probability, the proposal is accepted. The proposed point is green if accepted and red if rejected."),
             radioButtons("nest_sampler", "Nest sampler",
@@ -259,13 +259,18 @@ server <- function(input, output, session) {
     previous <- nest()
     gibbs_mode <- input$nest_sampler == "Gibbs"
     shape <- posterior()
+    d <- nest_sample()
+    log_kernel <- function(p) {
+      if (p <= 0 || p >= 1) return(-Inf)
+      dbeta(p, 2, 2, log = TRUE) + dbinom(d$occupied, d$n, p, log = TRUE)
+    }
     current <- previous$current
     draws <- numeric(n)
     for (i in seq_len(n)) {
       start <- current
       proposal <- if (gibbs_mode) rbeta(1, shape[1], shape[2]) else rnorm(1, start, 0.15)
-      log_current <- dbeta(start, shape[1], shape[2], log = TRUE)
-      log_proposal <- dbeta(proposal, shape[1], shape[2], log = TRUE)
+      log_current <- log_kernel(start)
+      log_proposal <- log_kernel(proposal)
       ratio <- if (gibbs_mode) NA_real_ else exp(log_proposal - log_current)
       alpha <- if (gibbs_mode) 1 else min(1, ratio)
       u <- if (gibbs_mode) NA_real_ else runif(1)
@@ -274,8 +279,8 @@ server <- function(input, output, session) {
       draws[i] <- current
     }
     nest(list(iteration = previous$iteration + n, previous = start,
-              current = current, proposal = proposal, current_density = exp(log_current),
-              proposal_density = exp(log_proposal), ratio = ratio,
+              current = current, proposal = proposal, current_kernel = exp(log_current),
+              proposal_kernel = exp(log_proposal), ratio = ratio,
               alpha = alpha, u = u, accepted = accepted, draws = c(previous$draws, draws)))
   }
   observeEvent(input$nest_step, advance_nest(1L))
@@ -290,8 +295,8 @@ server <- function(input, output, session) {
       p(sprintf("Current before the proposal: %.4f. Proposed probability: %.4f.",
                 s$previous, s$proposal)),
       tags$ol(
-        tags$li(sprintf("Density ratio r = posterior density at proposal / posterior density at current value = %.6g / %.6g = %.6g.",
-                        s$proposal_density, s$current_density, s$ratio)),
+        tags$li(sprintf("Ratio r = (prior × likelihood at proposal) / (prior × likelihood at current value) = %.6g / %.6g = %.6g. The exact posterior curve is a visual reference.",
+                        s$proposal_kernel, s$current_kernel, s$ratio)),
         tags$li(sprintf("Acceptance probability α = min(1, r) = min(1, %.6g) = %.6g.",
                         s$ratio, s$alpha)),
         tags$li(sprintf("Uniform(0, 1) draw u = %.6g. Compare u with α = %.6g. %s. The chain is now at %.4f.",
