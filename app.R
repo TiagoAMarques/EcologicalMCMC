@@ -10,6 +10,7 @@ mle <- c(unname(coef(ols)), sqrt(mean(residuals(ols)^2)))
 initial <- c(60, 0, log(8))
 parameter <- c("Intercept (mm)", "Slope (mm per 100 m)", "Error SD (mm)")
 joint_limits <- list(c(45, 85), c(-12, 24), c(0, 22))
+nest_histogram_min <- 30L
 
 prior_spec <- function(level) {
   switch(level, "Weakly informative" = c(30, 20, 2, 25),
@@ -350,8 +351,12 @@ server <- function(input, output, session) {
   observeEvent(input$nest_batch, advance_nest(250L))
   output$nest_histogram_status <- renderText({
     n <- length(nest()$draws)
-    if (!n) return("The histogram appears after the first nest iteration.")
-    sprintf("The left histogram contains %d chain states, including repeats after rejection.", n)
+    if (n < nest_histogram_min) {
+      return(sprintf("Draws appear as ticks along the bottom. The histogram appears after %d draws. Repeated states share a tick.",
+                     nest_histogram_min))
+    }
+    sprintf("The left histogram contains %d chain states, including repeats after rejection. Bars above the fixed density axis are clipped.",
+            n)
   })
   output$nest_status <- renderUI({
     s <- nest()
@@ -389,16 +394,22 @@ server <- function(input, output, session) {
     likelihood <- dbinom(d$occupied, d$n, grid) /
       dbinom(d$occupied, d$n, mle_p) * posterior_peak
     par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
-    bins <- if (length(s$draws)) hist(s$draws, breaks = seq(0, 1, length.out = 26),
-                                          plot = FALSE) else NULL
+    bins <- if (length(s$draws) >= nest_histogram_min) {
+      hist(s$draws, breaks = seq(0, 1, length.out = 26), plot = FALSE)
+    } else NULL
+    density_limit <- 1.55 * max(1.5, posterior_peak)
     plot(grid, posterior_density(grid), type = "n",
-         ylim = c(0, 1.55 * max(1.5, posterior_density((shape[1] - 1) / (sum(shape) - 2)),
-                                bins$density)),
+         ylim = c(0, density_limit), yaxs = "i",
          xlab = "Occupancy probability", ylab = "Density",
          main = sprintf("Exact posterior and %d draws", length(s$draws)))
     if (!is.null(bins)) {
-      rect(head(bins$breaks, -1), 0, tail(bins$breaks, -1), bins$density,
+      rect(head(bins$breaks, -1), 0, tail(bins$breaks, -1), pmin(bins$density, density_limit),
            col = "#93cdb0", border = "#426b58")
+      if (any(bins$density > density_limit)) {
+        mtext("Histogram exceeds axis limit", side = 3, line = 0.1, cex = 0.7)
+      }
+    } else if (length(s$draws)) {
+      rug(s$draws, ticksize = 0.024, col = "#426b58", lwd = 2)
     }
     lines(grid, posterior_density(grid), lwd = 2, col = "#183b32")
     lines(grid, likelihood, col = "#875700", lty = 5, lwd = 2)
@@ -414,9 +425,11 @@ server <- function(input, output, session) {
            col = c("#164fa0", "#168050", "grey35", "#ad4e00"),
            pch = c(16, 17, 18, NA), lty = c(NA, NA, NA, 4),
            title = "Reference values", bg = "white", cex = 0.75)
-    legend("topright", c("Exact posterior", "Prior", "Likelihood (rescaled)", "Draw histogram"),
-           col = c("#183b32", "#4d3580", "#875700", "#93cdb0"), lty = c(1, 2, 5, NA),
-           pch = c(NA, NA, NA, 15), bg = "white", cex = 0.75)
+    legend("topright", c("Exact posterior", "Prior", "Likelihood (rescaled)",
+                         if (is.null(bins)) "Draw ticks" else "Draw histogram"),
+           col = c("#183b32", "#4d3580", "#875700", if (is.null(bins)) "#426b58" else "#93cdb0"),
+           lty = c(1, 2, 5, NA),
+           pch = c(NA, NA, NA, if (is.null(bins)) "|" else 15), bg = "white", cex = 0.75)
 
     target <- function(p) dbeta(p, 2, 2) * dbinom(d$occupied, d$n, p)
     plot(grid, target(grid), type = "l", lwd = 2, col = "#183b32",
