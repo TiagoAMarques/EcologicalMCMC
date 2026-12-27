@@ -403,14 +403,17 @@ server <- function(input, output, session) {
     lines(grid, posterior_density(grid), lwd = 2, col = "#183b32")
     lines(grid, likelihood, col = "#875700", lty = 5, lwd = 2)
     lines(grid, dbeta(grid, 2, 2), col = "#4d3580", lty = 2, lwd = 2)
-    abline(v = d$truth, col = "grey35", lty = 3)
-    abline(v = mle_p, col = "#164fa0")
-    abline(v = shape[1] / sum(shape), col = "#168050", lty = 2)
     if (length(s$draws)) abline(v = mean(s$draws), col = "#ad4e00", lty = 4, lwd = 2)
+    # Stagger the markers so coincident estimates remain distinguishable.
+    y_limits <- par("usr")[3:4]
+    points(c(mle_p, shape[1] / sum(shape), d$truth),
+           y_limits[1] + c(0.045, 0.075, 0.105) * diff(y_limits),
+           col = c("#164fa0", "#168050", "grey35"), pch = c(16, 17, 18), cex = 1.15)
     legend("topleft", c("Maximum likelihood", "Exact posterior mean",
                         "Simulation truth", "Mean of accumulated draws"),
-           col = c("#164fa0", "#168050", "grey35", "#ad4e00"), lty = 1:4,
-           title = "Vertical lines", bg = "white", cex = 0.75)
+           col = c("#164fa0", "#168050", "grey35", "#ad4e00"),
+           pch = c(16, 17, 18, NA), lty = c(NA, NA, NA, 4),
+           title = "Reference values", bg = "white", cex = 0.75)
     legend("topright", c("Exact posterior", "Prior", "Likelihood (rescaled)", "Draw histogram"),
            col = c("#183b32", "#4d3580", "#875700", "#93cdb0"), lty = c(1, 2, 5, NA),
            pch = c(NA, NA, NA, 15), bg = "white", cex = 0.75)
